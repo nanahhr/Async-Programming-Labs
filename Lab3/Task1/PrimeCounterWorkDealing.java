@@ -8,27 +8,30 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-// Підрахунок простих чисел у матриці за підходом Work Dealing:
-// головний потік наперед ділить рядки на блоки та віддає їх потокам пулу ExecutorService
+// Підрахунок простих чисел за схемою Work Dealing:
+// головний потік заздалегідь розбиває рядки матриці на шматки та роздає їх пулу потоків
 public class PrimeCounterWorkDealing {
 
+    // Рахує кількість простих чисел у матриці паралельно за допомогою
+    // ExecutorService
     public static long countPrimes(int[][] matrix) throws InterruptedException, ExecutionException {
         int totalRows = matrix.length;
-        // Якщо матриця порожня — повертаємо 0 одразу
+        // Якщо рядків немає — одразу повертаємо 0
         if (totalRows == 0) {
             return 0L;
         }
 
-        // Кількість потоків не перевищує кількість рядків і доступних ядер процесора
+        // Беремо стільки потоків, скільки є ядер процесора, але не більше ніж рядків у
+        // матриці
         int threads = Math.min(totalRows, Math.max(1, Runtime.getRuntime().availableProcessors()));
-        // Створюємо фіксований пул потоків для паралельної обробки блоків
+        // Створюємо пул із фіксованою кількістю робочих потоків
         ExecutorService executor = Executors.newFixedThreadPool(threads);
-        // Список Future, щоб пізніше забрати результати кожного потоку
+        // Тут зберігатимемо "обіцянки" (Future) з результатами кожного потоку
         List<Future<Long>> futures = new ArrayList<>(threads);
 
         try {
-            // Рівномірно ділимо всі рядки між потоками: базовий розмір + по 1 рядку на
-            // залишок
+            // Ділимо рядки порівну між потоками: базовий розмір блоку + по 1 рядку для
+            // перших 'remainder' потоків
             int baseChunk = totalRows / threads;
             int remainder = totalRows % threads;
             int currentStart = 0;
@@ -37,14 +40,15 @@ public class PrimeCounterWorkDealing {
                 int chunkSize = baseChunk + (i < remainder ? 1 : 0);
                 int startRow = currentStart;
                 int endRow = startRow + chunkSize;
-                currentStart = endRow;
+                currentStart = endRow; // Наступний блок почнеться з кінця поточного
 
-                // Пропускаємо порожній діапазон, якщо він раптом утворився
+                // На випадок порожнього діапазону пропускаємо ітерацію
                 if (startRow >= endRow) {
                     continue;
                 }
 
-                // Окрема задача для потоку: рахує прості числа у своєму діапазоні рядків
+                // Створюємо задачу (Callable), яка поверне кількість простих чисел у своєму
+                // шматку рядків
                 Callable<Long> chunkTask = () -> {
                     long localCount = 0;
                     for (int r = startRow; r < endRow; r++) {
@@ -57,18 +61,20 @@ public class PrimeCounterWorkDealing {
                     return localCount;
                 };
 
-                // Відправляємо задачу в пул потоків
+                // Відправляємо задачу у пул і зберігаємо Future для подальшого отримання
+                // результату
                 futures.add(executor.submit(chunkTask));
             }
 
-            // Чекаємо завершення всіх задач і підсумовуємо знайдені прості числа
+            // Чекаємо завершення кожного потоку через future.get() і додаємо його результат
+            // до загальної суми
             long totalPrimes = 0;
             for (Future<Long> future : futures) {
                 totalPrimes += future.get();
             }
             return totalPrimes;
         } finally {
-            // Закриваємо пул потоків, щоб не залишалося активних фонових потоків
+            // Закриваємо пул потоків після роботи, щоб не залишати активних фонових потоків
             executor.shutdown();
         }
     }
